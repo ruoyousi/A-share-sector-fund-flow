@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "A-share-sector-fund-flow",
+  "productName": "a-share-sector-fund-flow",
   "version": "0.1.0",
-  "identifier": "com.ashare.sectorfundflow",
+  "identifier": "xiao.ming.A",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
@@ -22,6 +22,7 @@
     }
   },
   "bundle": {
+    "publisher": "CN=2E256CA7-4F76-4E26-97CF-F385A27B2FA9",
     "active": true,
     "targets": "all",
     "icon": [
@@ -30,6 +31,12 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "windows": {
+      "nsis": {
+        "languages": ["SimpChinese"],
+        "displayLanguageSelector": false
+      }
+    }
   }
 }
