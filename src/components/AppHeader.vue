@@ -13,7 +13,7 @@ defineProps<{
 </script>
 
 <template>
-  <header class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3 mb-4">
+  <header data-testid="app-header" class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3 mb-4">
     <div>
       <h1 class="text-2xl sm:text-3xl font-bold grad-text leading-tight">
         {{ todayLabel() }} · 板块资金流向
@@ -22,14 +22,14 @@ defineProps<{
     </div>
 
     <div class="flex items-center gap-2 self-start sm:self-end">
-      <div class="glass rounded-xl px-3 py-2 flex items-center gap-2 shadow-sm">
+      <div data-testid="status-indicator" class="glass rounded-xl px-3 py-2 flex items-center gap-2 shadow-sm">
         <span class="pulse-dot" :class="{ idle: status !== 'live', err: status === 'error' }"></span>
         <span class="text-sm font-medium">{{ statusLabel }}</span>
       </div>
-      <div class="glass rounded-xl px-3 py-2 flex items-center gap-2 shadow-sm">
+      <div data-testid="clock-now" class="glass rounded-xl px-3 py-2 flex items-center gap-2 shadow-sm">
         <span class="text-sm font-mono">{{ nowText }}</span>
       </div>
-      <div class="glass rounded-xl px-3 py-2 flex items-center gap-2 shadow-sm">
+      <div data-testid="data-date" class="glass rounded-xl px-3 py-2 flex items-center gap-2 shadow-sm">
         <span class="text-sm font-mono">{{ dataDate }}</span>
       </div>
     </div>

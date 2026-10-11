@@ -288,25 +288,25 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="col-span-12 lg:col-span-8 glass rounded-2xl shadow-sm p-3 sm:p-4">
+  <section data-testid="fund-chart" class="col-span-12 lg:col-span-8 glass rounded-2xl shadow-sm p-3 sm:p-4">
     <div class="flex items-center justify-between mb-2">
       <div class="flex items-center gap-3 text-xs text-slate-500">
-        <span class="inline-flex items-center gap-1">
+        <span data-testid="legend-inflow" class="inline-flex items-center gap-1">
           <span class="inline-block w-2.5 h-2.5 rounded-full" style="background:#dc2626"></span>
           主力净流入
         </span>
-        <span class="inline-flex items-center gap-1">
+        <span data-testid="legend-outflow" class="inline-flex items-center gap-1">
           <span class="inline-block w-2.5 h-2.5 rounded-full" style="background:#2563eb"></span>
           主力净流出
         </span>
         <span class="hidden sm:inline text-slate-400">· 累计金额(亿元) · 自 09:30 起</span>
       </div>
-      <div class="text-[11px] text-slate-400">
+      <div data-testid="chart-last-fetch" class="text-[11px] text-slate-400">
         <span v-if="lastFetchAt">最近拉取: {{ lastFetchAtText }}</span>
         <span v-else>正在初始化…</span>
       </div>
     </div>
-    <div ref="chartEl" class="w-full" style="height: 560px;"></div>
+    <div ref="chartEl" data-testid="chart-box" class="w-full" style="height: 560px;"></div>
 
     <div class="mt-2 text-[11px] text-slate-400 leading-relaxed">
       数据来源：东方财富公开接口。本页仅作信息整理与可视化展示，不构成任何投资建议。投资有风险，入市需谨慎。

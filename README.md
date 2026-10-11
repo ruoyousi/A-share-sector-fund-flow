@@ -77,6 +77,48 @@ pnpm tauri:windows:build
 
 MSIX 输出路径：`src-tauri/target/msix/`
 
+## E2E 测试
+
+采用 **WDIO (WebdriverIO) + @wdio/tauri-service 的 Browser Mode**：用纯 Chrome 打开 Vite dev server 测前端渲染层，不需要 Tauri 二进制或任何原生驱动。方案参考 `DataChart` 项目。
+
+### 运行
+
+```bash
+# 快速验证环境可用（S1 页面挂载 / S2 关键 testid 锚点）
+pnpm test:e2e:spike
+
+# 运行完整用例（A 外壳 / B 列表交互 / C 图表，共 16 条）
+pnpm test:e2e:browser
+```
+
+dev server 由 tauri-service 在测试进程内自动起停（端口固定 1420），结束后自动清理，无需手动执行 `pnpm dev`。
+
+### 配置要点（含踩坑结论）
+
+- **Browser Mode**：`capabilities.browserName: 'tauri'` + `wdio:tauriServiceOptions.mode: 'browser'`，服务会改写为 `chrome` 并注入 IPC mock。
+- **禁用 BiDi**：`capabilities.webSocketUrl: false`。默认 BiDi 下本机 Chromedriver 155 启动 Chrome 即崩（`DevToolsActivePort file doesn't exist`），回退传统 WebDriver 后稳定。
+- **headless + 独立 profile**：`goog:chromeOptions.args` 含 `--headless=new --no-sandbox --disable-gpu --user-data-dir=C:\repo\e2e-chrome-profile`，规避虚拟桌面环境 Chrome 启动崩溃。想看真实窗口时去掉 `--headless=new` 即可。
+- **函数式 devServer**：`devServer: async () => (await import('vite')).createServer(...)`。字符串命令形式（`command: 'pnpm dev'`）在 Windows/PowerShell 下 spawn 的 pnpm.ps1 无法真正拉起 dev server，导致浏览器导航拿不到页面；函数式在测试进程内程序化启动 Vite，彻底规避子进程问题。
+- **spec 用 WDIO 运行时全局**：`describe / it / expect / browser` 不 import（`@wdio/globals` 只导出 `browser/expect`）；ts-node 用 `transpileOnly: true` 只转译不查类型。
+- **文本断言走 `browser.execute` 读 `textContent`**：WebDriver 的 `getText()` 对横向裁剪/滚出视口的元素返回空串，`e2e/helpers/e2e.ts` 统一规避。
+- 每条用例前 `localStorage.clear()`，避免 3 天板块缓存影响 UI 断言。
+
+### 测试文件
+
+```
+e2e/
+├── helpers/
+│   └── e2e.ts                 # openApp / clickTestId / textOf / setInputValue 等
+├── specs/
+│   ├── 01-shell.spec.ts       # 标题、状态/时钟/日期、图表、Tab 默认激活
+│   ├── 02-sector-list.spec.ts # Tab 切换、搜索过滤、清除搜索、点击板块
+│   └── 03-fund-flow.spec.ts   # ECharts canvas 渲染、容器高度
+└── spike/
+    └── 00-browser-mode-spike.spec.ts  # 环境可行性 + 关键 testid 锚点
+```
+
+前端组件通过 `data-testid` 暴露测试锚点（`App.vue` / `AppHeader.vue` / `SectorList.vue` / `FundFlowChart.vue`），不涉及业务逻辑改动。
+
 ## 数据源
 
 从东方财富 push2 接口获取板块资金流数据，包含：

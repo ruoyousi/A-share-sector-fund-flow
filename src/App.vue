@@ -25,7 +25,7 @@ const {
 </script>
 
 <template>
-  <div class="min-h-screen px-4 sm:px-6 py-5 max-w-[1280px] mx-auto">
+  <div data-testid="app-root" class="min-h-screen px-4 sm:px-6 py-5 max-w-[1280px] mx-auto">
     <AppHeader
       :status="status"
       :status-label="statusLabel"

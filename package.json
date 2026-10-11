@@ -8,7 +8,9 @@
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
-    "tauri:windows:build": "tauri-windows-bundle build"
+    "tauri:windows:build": "tauri-windows-bundle build",
+    "test:e2e:browser": "wdio run ./wdio.browser.conf.ts",
+    "test:e2e:spike": "wdio run ./wdio.browser.conf.ts --spec ./e2e/spike/00-browser-mode-spike.spec.ts"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",
@@ -17,13 +19,21 @@
     "vue": "^3.5.13"
   },
   "devDependencies": {
+    "@choochmeque/tauri-windows-bundle": "^0.1.29",
     "@tailwindcss/vite": "^4.3.3",
     "@tauri-apps/cli": "^2",
     "@vitejs/plugin-vue": "^6.0.7",
+    "@wdio/cli": "^9.32.0",
+    "@wdio/globals": "^9.31.3",
+    "@wdio/local-runner": "^9.32.0",
+    "@wdio/mocha-framework": "^9.32.0",
+    "@wdio/spec-reporter": "^9.32.0",
+    "@wdio/tauri-service": "^1.5.0",
+    "expect-webdriverio": "^6.1.0",
     "tailwindcss": "^4.3.3",
+    "tsx": "^4.23.15",
     "typescript": "~6.0.3",
     "vite": "^8.0.16",
-    "vue-tsc": "^3.3.5",
-    "@choochmeque/tauri-windows-bundle": "^0.1.29"
+    "vue-tsc": "^3.3.5"
   }
 }

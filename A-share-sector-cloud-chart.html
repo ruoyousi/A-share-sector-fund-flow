@@ -1,0 +1,871 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>大盘云图 - A股行业板块涨跌云图</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 0;
+      background-color: #141414;
+      color: #d0d0d0;
+      font-family: -apple-system, BlinkMacSystemFont, "Microsoft YaHei", "Segoe UI", sans-serif;
+      overflow: hidden;
+      font-size: 13px;
+    }
+    ::-webkit-scrollbar { width: 5px; }
+    ::-webkit-scrollbar-track { background: #1a1a1a; }
+    ::-webkit-scrollbar-thumb { background: #444; border-radius: 3px; }
+    .menu-item { transition: background 0.15s; }
+    .menu-item:hover { background: #2a2a2a; }
+    .menu-item.active {
+      background: #2d2d2d;
+      border-left: 3px solid #e25555;
+      color: #fff;
+    }
+    .spinner {
+      width: 36px; height: 36px;
+      border: 3px solid #333;
+      border-top-color: #e25555;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .pulse-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: #e25555; display: inline-block;
+      animation: pulse 1.5s ease-in-out infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(1.3); }
+    }
+  </style>
+</head>
+<body>
+<div id="app" class="h-screen flex flex-col">
+
+  <!-- ========== Header ========== -->
+  <header class="flex items-center justify-between px-5 py-2.5 border-b border-gray-800 bg-[#1a1a1a]">
+    <div class="flex items-center gap-3">
+      <h1 class="text-lg font-bold text-white tracking-wide">大盘云图</h1>
+      <span class="text-xs text-gray-500">A股行业板块涨跌云图</span>
+    </div>
+    <div class="flex items-center gap-4">
+      <div class="flex items-center gap-1.5 text-xs text-gray-400">
+        <span class="pulse-dot" v-if="loading"></span>
+        <span>{{ loading ? '数据加载中' : '实时' }}</span>
+      </div>
+      <div class="text-sm text-gray-300">{{ displayDateTime }}</div>
+    </div>
+  </header>
+
+  <!-- ========== Indices Bar ========== -->
+  <div class="flex items-center gap-8 px-5 py-2 border-b border-gray-800 bg-[#1e1e1e] overflow-x-auto">
+    <div v-for="item in indices" :key="item.code"
+      class="flex items-center gap-2 whitespace-nowrap">
+      <span class="text-gray-400">{{ item.name }}</span>
+      <span class="font-bold text-sm"
+        :style="{ color: getChangeColor(item.change) }">
+        {{ item.price ? item.price.toFixed(2) : '--' }}
+      </span>
+      <span class="text-xs font-medium"
+        :style="{ color: getChangeColor(item.change) }">
+        {{ item.change >= 0 ? '+' : '' }}{{ item.change.toFixed(2) }}%
+      </span>
+    </div>
+    <div class="ml-auto text-xs text-gray-500">
+      下次刷新: {{ countdown }}s
+    </div>
+  </div>
+
+  <!-- ========== Main Content ========== -->
+  <div class="flex flex-1 overflow-hidden">
+
+    <!-- Left Sidebar -->
+    <aside class="w-48 flex flex-col border-r border-gray-800 bg-[#1a1a1a]">
+      <!-- Date selector -->
+      <div class="p-3 border-b border-gray-800">
+        <label class="text-xs text-gray-500 block mb-1">交易日期</label>
+        <input type="date" v-model="selectedDate"
+          class="w-full bg-[#2a2a2a] text-white text-xs px-2.5 py-1.5 rounded border border-gray-700 focus:border-gray-500 outline-none">
+      </div>
+
+      <!-- Market filter menu -->
+      <nav class="flex-1 overflow-y-auto py-1">
+        <button v-for="item in marketFilters" :key="item.key"
+          @click="selectMarket(item.key)"
+          :class="['menu-item w-full text-left px-4 py-2 text-sm', currentMarket === item.key ? 'active' : 'text-gray-400']">
+          {{ item.label }}
+        </button>
+      </nav>
+
+      <!-- Sector summary -->
+      <div class="p-3 border-t border-gray-800">
+        <div class="text-xs text-gray-500 mb-2">板块涨跌分布</div>
+        <div class="flex h-3 rounded overflow-hidden mb-1.5">
+          <div :style="{ width: upPercent + '%', background: '#c42424' }"></div>
+          <div :style="{ width: flatPercent + '%', background: '#444' }"></div>
+          <div :style="{ width: downPercent + '%', background: '#1a8c1a' }"></div>
+        </div>
+        <div class="flex justify-between text-xs">
+          <span style="color:#c42424">{{ upCount }}↑</span>
+          <span class="text-gray-500">{{ flatCount }}</span>
+          <span style="color:#1a8c1a">{{ downCount }}↓</span>
+        </div>
+      </div>
+
+      <!-- Top gainers -->
+      <div class="p-3 border-t border-gray-800">
+        <div class="text-xs text-gray-500 mb-2">领涨板块</div>
+        <div v-for="s in topSectors" :key="s.code"
+          class="flex justify-between text-xs py-0.5">
+          <span class="text-gray-400 truncate" style="max-width:100px">{{ s.name }}</span>
+          <span :style="{ color: getChangeColor(s.change) }">
+            {{ s.change >= 0 ? '+' : '' }}{{ s.change.toFixed(2) }}%
+          </span>
+        </div>
+      </div>
+
+      <!-- Top losers -->
+      <div class="p-3 border-t border-gray-800">
+        <div class="text-xs text-gray-500 mb-2">领跌板块</div>
+        <div v-for="s in bottomSectors" :key="s.code"
+          class="flex justify-between text-xs py-0.5">
+          <span class="text-gray-400 truncate" style="max-width:100px">{{ s.name }}</span>
+          <span :style="{ color: getChangeColor(s.change) }">
+            {{ s.change >= 0 ? '+' : '' }}{{ s.change.toFixed(2) }}%
+          </span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Treemap -->
+    <main class="flex-1 relative bg-[#141414]">
+      <div ref="chartRef" style="width:100%; height:100%;"></div>
+
+      <div v-if="loading && !hasData" class="absolute inset-0 flex items-center justify-center bg-black/70 z-50">
+        <div class="text-center">
+          <div class="spinner mx-auto mb-3"></div>
+          <div class="text-sm text-gray-400">正在加载行业板块数据...</div>
+          <div class="text-xs text-gray-500 mt-2">{{ loadProgress }}</div>
+        </div>
+      </div>
+
+      <div v-if="error" class="absolute top-4 left-1/2 -translate-x-1/2 px-4 py-2 bg-red-900/80 border border-red-700 rounded text-sm text-red-200 z-40">
+        {{ error }}
+      </div>
+    </main>
+  </div>
+
+  <!-- ========== Bottom Legend ========== -->
+  <footer class="flex items-center justify-center gap-3 px-5 py-1.5 border-t border-gray-800 bg-[#1a1a1a]">
+    <span class="text-xs text-gray-500">涨跌幅</span>
+    <div class="flex items-center">
+      <div v-for="c in legendColors" :key="c.value"
+        :style="{ background: c.color, width: '32px', height: '12px' }"></div>
+    </div>
+    <div class="flex justify-between text-xs text-gray-400" style="width:220px">
+      <span>-7%</span><span>-4%</span><span>-1%</span><span>0</span>
+      <span>+1%</span><span>+4%</span><span>+7%</span>
+    </div>
+  </footer>
+</div>
+
+<script>
+const { createApp, ref, computed, onMounted, onUnmounted, nextTick, watch } = Vue;
+
+createApp({
+  setup() {
+    const chartRef = ref(null);
+    let chart = null;
+    let refreshTimer = null;
+
+    const loading = ref(false);
+    const hasData = ref(false);
+    const error = ref('');
+    const countdown = ref(15);
+    const selectedDate = ref(new Date().toISOString().slice(0, 10));
+    const currentMarket = ref('all');
+    const loadProgress = ref('');
+    const dataSource = ref('');
+    // dataSource retained for internal use but not displayed in header
+
+    const indices = ref([]);
+    const allSectors = ref([]);
+    const sectorStocks = ref({});
+
+    const today = new Date().toISOString().slice(0, 10);
+
+    const marketFilters = [
+      { key: 'all',     label: 'A股全图' },
+      { key: 'sh',      label: '上证A股' },
+      { key: 'sz',      label: '深证A股' },
+      { key: 'bse',     label: '北交所A股' },
+      { key: 'star',    label: '科创板' },
+      { key: 'chinext', label: '创业板' },
+    ];
+
+    // 指数列表: 腾讯财经格式 (sh/sz前缀)
+    const INDEX_LIST = [
+      { qtCode: 'sh000001', name: '上证指数', code: '000001' },
+      { qtCode: 'sz399001', name: '深证成指', code: '399001' },
+      { qtCode: 'sz399006', name: '创业板指', code: '399006' },
+      { qtCode: 'sh000688', name: '科创50',  code: '000688' },
+      { qtCode: 'sh000300', name: '沪深300', code: '000300' },
+    ];
+
+    // ---- Color: red=up, green=down (Chinese convention) ----
+    function getChangeColor(change) {
+      if (change === null || change === undefined || isNaN(change)) return '#555';
+      var cap = 7;
+      var r = Math.min(Math.abs(change) / cap, 1);
+      if (change > 0) {
+        var R = Math.round(80 + (230 - 80) * r);
+        var G = Math.round(20 + (60 - 20) * r);
+        var B = Math.round(20 + (50 - 20) * r);
+        return 'rgb(' + R + ',' + G + ',' + B + ')';
+      } else if (change < 0) {
+        var R = Math.round(20 + (50 - 20) * r);
+        var G = Math.round(80 + (210 - 80) * r);
+        var B = Math.round(20 + (50 - 20) * r);
+        return 'rgb(' + R + ',' + G + ',' + B + ')';
+      }
+      return '#555';
+    }
+
+    const legendColors = computed(function() {
+      var stops = [-7, -5, -3, -1, 0, 1, 3, 5, 7];
+      return stops.map(function(v) { return { value: v, color: getChangeColor(v) }; });
+    });
+
+    // ============ Data Source 1: Sina Sector List (via <script> tag, no CORS needed) ============
+    function loadSinaSectors() {
+      return new Promise(function(resolve, reject) {
+        var callbackVar = 'S_Finance_bankuai_sinaindustry';
+        // 清除可能存在的旧变量
+        try { delete window[callbackVar]; } catch(e) { window[callbackVar] = undefined; }
+
+        var script = document.createElement('script');
+        script.charset = 'GBK';
+        script.src = 'https://money.finance.sina.com.cn/q/view/newSinaHy.php';
+        script.timeout = 15000;
+
+        var timer = setTimeout(function() {
+          if (script.parentNode) script.parentNode.removeChild(script);
+          reject(new Error('新浪板块数据加载超时'));
+        }, 15000);
+
+        script.onload = function() {
+          clearTimeout(timer);
+          if (script.parentNode) script.parentNode.removeChild(script);
+          var raw = window[callbackVar];
+          if (raw && typeof raw === 'object') {
+            resolve(raw);
+          } else {
+            reject(new Error('新浪板块数据变量未找到'));
+          }
+        };
+        script.onerror = function() {
+          clearTimeout(timer);
+          if (script.parentNode) script.parentNode.removeChild(script);
+          reject(new Error('新浪板块数据网络请求失败'));
+        };
+
+        document.body.appendChild(script);
+      });
+    }
+
+    // 解析新浪板块数据
+    // 格式: "sector_id,板块名称,股票数量,均价,涨跌额,涨跌幅%,成交量,成交额,代表股代码,代表股价,代表股?,代表股涨跌幅%,代表股名称"
+    function parseSinaSectors(rawData) {
+      var sectors = [];
+      for (var key in rawData) {
+        if (!rawData.hasOwnProperty(key)) continue;
+        var parts = rawData[key].split(',');
+        if (parts.length < 13) continue;
+        sectors.push({
+          code: parts[0],           // 板块代码 (new_blhy)
+          name: parts[1],           // 板块名称
+          stockCount: parseInt(parts[2]) || 0,  // 股票数量
+          avgPrice: parseFloat(parts[3]) || 0,  // 均价
+          avgChange: parseFloat(parts[4]) || 0, // 涨跌额
+          change: parseFloat(parts[5]) || 0,    // 涨跌幅%
+          volume: parseFloat(parts[6]) || 0,    // 成交量
+          turnover: parseFloat(parts[7]) || 0,  // 成交额
+        });
+      }
+      return sectors;
+    }
+
+    // ============ Data Source 2: Tencent Index Data (via fetch, CORS enabled) ============
+    async function fetchIndices() {
+      var codes = INDEX_LIST.map(function(i) { return i.qtCode; }).join(',');
+      var url = 'https://qt.gtimg.cn/q=' + codes;
+      try {
+        var resp = await fetch(url);
+        var text = await resp.text();
+        var result = [];
+        // 解析格式: v_sh000001="1~上证指数~000001~3832.26~3804.69~..."
+        var regex = /v_(\w+)="([^"]+)"/g;
+        var match;
+        while ((match = regex.exec(text)) !== null) {
+          var qtCode = match[1];
+          var parts = match[2].split('~');
+          var idx = INDEX_LIST.find(function(i) { return i.qtCode === qtCode; });
+          if (!idx) continue;
+          // 腾讯格式: [0]=市场代码 [1]=名称 [2]=代码 [3]=当前价 [4]=昨收 [5]=今开
+          //   [31]=涨跌额 [32]=涨跌幅% [33]=最高 [34]=最低
+          result.push({
+            code: idx.code,
+            name: idx.name,
+            price: parseFloat(parts[3]) || 0,
+            change: parseFloat(parts[32]) || 0,
+          });
+        }
+        if (result.length > 0) {
+          indices.value = result;
+          return true;
+        }
+      } catch(e) {
+        console.error('腾讯指数获取失败', e);
+      }
+      return false;
+    }
+
+    // ============ Data Source 3: Sina Sector Stocks (via fetch, CORS enabled) ============
+    async function fetchStocksForSector(sectorCode) {
+      var url = 'https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeData?page=1&num=1000&node=' + sectorCode;
+      try {
+        var resp = await fetch(url);
+        if (!resp.ok) return [];
+        var stocks = await resp.json();
+        if (!stocks || !Array.isArray(stocks)) return [];
+        return stocks.map(function(s) {
+          return {
+            code: s.code,
+            name: s.name,
+            price: parseFloat(s.trade) || 0,
+            change: parseFloat(s.changepercent) || 0,
+            turnover: s.amount || 0,
+            // mktcap 单位是万元，转换为元
+            marketCap: (parseFloat(s.mktcap) || 0) * 10000,
+          };
+        });
+      } catch(e) {
+        return [];
+      }
+    }
+
+    async function fetchAllStocks(sectors) {
+      var result = {};
+      var batchSize = 5;
+      var successCount = 0;
+      var failCount = 0;
+
+      for (var i = 0; i < sectors.length; i += batchSize) {
+        var batch = sectors.slice(i, i + batchSize);
+        loadProgress.value = '加载板块成分股 ' + (i + batch.length) + ' / ' + sectors.length;
+
+        var promises = batch.map(function(sector) {
+          return fetchStocksForSector(sector.code).then(function(stocks) {
+            if (stocks.length > 0) {
+              result[sector.code] = stocks;
+              successCount++;
+            } else {
+              failCount++;
+            }
+          }).catch(function() {
+            failCount++;
+          });
+        });
+        await Promise.all(promises);
+      }
+
+      loadProgress.value = '';
+
+      // 如果成功率太低，说明API可能不可用
+      if (successCount === 0 && failCount > 0) {
+        throw new Error('所有板块成分股获取失败');
+      }
+
+      sectorStocks.value = result;
+    }
+
+    // ============ API: Indices (Sina fallback via script tag) ============
+    async function fetchIndicesViaScript() {
+      return new Promise(function(resolve) {
+        var codes = INDEX_LIST.map(function(i) { return i.qtCode; }).join(',');
+        var script = document.createElement('script');
+        script.charset = 'GBK';
+        script.src = 'https://qt.gtimg.cn/q=' + codes;
+
+        var timer = setTimeout(function() {
+          if (script.parentNode) script.parentNode.removeChild(script);
+          resolve(false);
+        }, 10000);
+
+        script.onload = function() {
+          clearTimeout(timer);
+          if (script.parentNode) script.parentNode.removeChild(script);
+          var result = [];
+          for (var i = 0; i < INDEX_LIST.length; i++) {
+            var idx = INDEX_LIST[i];
+            var raw = window['v_' + idx.qtCode];
+            if (!raw) continue;
+            var parts = raw.split('~');
+            if (parts.length < 33) continue;
+            result.push({
+              code: idx.code,
+              name: idx.name,
+              price: parseFloat(parts[3]) || 0,
+              change: parseFloat(parts[32]) || 0,
+            });
+          }
+          if (result.length > 0) {
+            indices.value = result;
+            resolve(true);
+          } else {
+            resolve(false);
+          }
+        };
+        script.onerror = function() {
+          clearTimeout(timer);
+          if (script.parentNode) script.parentNode.removeChild(script);
+          resolve(false);
+        };
+        document.body.appendChild(script);
+      });
+    }
+
+    // ============ Historical Data via push2his.eastmoney.com ============
+    function stockCodeToSecid(code) {
+      var c = String(code);
+      return (c.charAt(0) === '6') ? '1.' + c : '0.' + c;
+    }
+
+    async function fetchKline(secid, dateStr) {
+      var d = dateStr.replace(/-/g, '');
+      var url = 'https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=' + secid +
+        '&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61' +
+        '&klt=101&fqt=1&beg=' + d + '&end=' + d + '&lmt=1';
+      try {
+        var resp = await fetch(url);
+        var json = await resp.json();
+        if (json && json.data && json.data.klines && json.data.klines.length > 0) {
+          var parts = json.data.klines[0].split(',');
+          return { close: parseFloat(parts[2]) || 0, change: parseFloat(parts[8]) || 0 };
+        }
+      } catch(e) { /* ignore */ }
+      return null;
+    }
+
+    async function loadHistoricalData() {
+      var dateStr = selectedDate.value;
+      var d = dateStr.replace(/-/g, '');
+
+      // Step 1: 加载板块列表 (Sina, 板块代码不含BK)
+      loadProgress.value = '正在获取行业板块列表...';
+      var sinaRaw = await loadSinaSectors();
+      var sectors = parseSinaSectors(sinaRaw);
+      if (sectors.length === 0) throw new Error('未获取到行业板块数据');
+
+      // Step 2: 加载历史指数数据 (push2his)
+      loadProgress.value = '正在获取历史指数数据...';
+      var indexResults = await Promise.all(INDEX_LIST.map(function(idx) {
+        var secid = stockCodeToSecid(idx.code);
+        return fetchKline(secid, dateStr).then(function(k) {
+          return {
+            code: idx.code, name: idx.name,
+            price: k ? k.close : 0, change: k ? k.change : 0,
+          };
+        });
+      }));
+      indices.value = indexResults;
+
+      // Step 3: 获取板块成分股列表 (Sina, 获取股票代码列表)
+      loadProgress.value = '正在获取板块成分股列表...';
+      await fetchAllStocks(sectors);
+
+      // Step 4: 逐个获取股票历史K线 (push2his, 分批并发)
+      var allStockItems = [];
+      Object.keys(sectorStocks.value).forEach(function(sectorCode) {
+        var stocks = sectorStocks.value[sectorCode];
+        for (var i = 0; i < stocks.length; i++) {
+          allStockItems.push({ secid: stockCodeToSecid(stocks[i].code), stock: stocks[i] });
+        }
+      });
+
+      var batchSize = 20;
+      var done = 0;
+      for (var bi = 0; bi < allStockItems.length; bi += batchSize) {
+        var batch = allStockItems.slice(bi, bi + batchSize);
+        loadProgress.value = '正在加载历史数据 (' + done + '/' + allStockItems.length + ')';
+        await Promise.all(batch.map(function(item) {
+          return fetchKline(item.secid, dateStr).then(function(k) {
+            if (k) { item.stock.change = k.change; item.stock.price = k.close; }
+            else { item.stock.change = 0; }
+          });
+        }));
+        done += batch.length;
+      }
+      loadProgress.value = '';
+
+      // Step 5: 更新 allSectors (displaySectors computed 会自动基于 stocks 重算)
+      allSectors.value = sectors.map(function(s) {
+        return { code: s.code, name: s.name, change: s.change, upCount: 0, downCount: 0, stockCount: s.stockCount };
+      });
+
+      dataSource.value = '历史数据(' + dateStr + ')';
+      hasData.value = true;
+      await nextTick();
+      renderChart();
+    }
+
+    // ============ Load all data ============
+    async function loadAllData() {
+      loading.value = true;
+      error.value = '';
+      dataSource.value = '';
+
+      // 历史日期分支
+      if (selectedDate.value !== today) {
+        try {
+          await loadHistoricalData();
+        } catch(e) {
+          error.value = '历史数据加载失败: ' + e.message;
+        } finally {
+          loading.value = false;
+          loadProgress.value = '';
+        }
+        return;
+      }
+
+      try {
+        // Step 1: 加载指数数据 (优先fetch, 回退script tag)
+        var indicesOK = await fetchIndices();
+        if (!indicesOK) {
+          indicesOK = await fetchIndicesViaScript();
+        }
+        if (!indicesOK) {
+          console.warn('指数数据获取失败，使用默认值');
+        }
+
+        // Step 2: 加载板块列表 (新浪, via script tag)
+        loadProgress.value = '正在获取行业板块列表...';
+        var sinaRaw = await loadSinaSectors();
+        var sectors = parseSinaSectors(sinaRaw);
+
+        if (sectors.length === 0) {
+          throw new Error('未获取到行业板块数据');
+        }
+
+        allSectors.value = sectors.map(function(s) {
+          return {
+            code: s.code,
+            name: s.name,
+            change: s.change,
+            upCount: 0,
+            downCount: 0,
+            stockCount: s.stockCount,
+          };
+        });
+        dataSource.value = '新浪财经';
+
+        // Step 3: 加载板块成分股 (新浪, via fetch with CORS)
+        loadProgress.value = '正在获取板块成分股...';
+        try {
+          await fetchAllStocks(sectors);
+        } catch(e) {
+          console.warn('成分股获取失败，仅显示板块级数据', e);
+          // 不抛出错误，仍然显示板块级treemap
+        }
+
+        hasData.value = true;
+        await nextTick();
+        renderChart();
+
+      } catch(e) {
+        error.value = '数据加载失败: ' + e.message;
+      } finally {
+        loading.value = false;
+        loadProgress.value = '';
+      }
+    }
+
+    // ============ Market filter ============
+    function filterStockByMarket(code, market) {
+      if (market === 'all') return true;
+      var c2 = code.substring(0, 2);
+      var c3 = code.substring(0, 3);
+      switch(market) {
+        case 'sh':      return c2 === '60' || c2 === '68' || c2 === '69';
+        case 'sz':      return c2 === '00' || c2 === '30' || c3 === '001';
+        case 'star':    return c2 === '68';
+        case 'chinext': return c2 === '30';
+        case 'bse':     return code.charAt(0) === '8' || code.charAt(0) === '4' || c3 === '920';
+        default: return true;
+      }
+    }
+
+    // ============ Build treemap ============
+    function buildTreemapData() {
+      var market = currentMarket.value;
+      var treemapData = [];
+
+      allSectors.value.forEach(function(sector) {
+        var stocks = sectorStocks.value[sector.code] || [];
+        stocks = stocks.filter(function(s) { return filterStockByMarket(s.code, market); });
+
+        // 如果没有成分股数据，创建一个虚拟节点以显示板块级数据
+        if (stocks.length === 0) {
+          // 使用板块的成交额作为大小
+          var sectorSize = Math.max(sector.stockCount || 1, 1);
+          treemapData.push({
+            name: sector.name,
+            value: sectorSize,
+            change: sector.change,
+            children: [{
+              name: sector.name + ' (板块)',
+              value: sectorSize,
+              change: sector.change,
+              price: 0,
+              code: sector.code,
+            }],
+          });
+          return;
+        }
+
+        var children = stocks.map(function(s) {
+          return {
+            name: s.name,
+            value: Math.max(s.marketCap / 1e8, 0.1),
+            change: s.change,
+            price: s.price,
+            code: s.code,
+          };
+        });
+
+        children.sort(function(a, b) { return b.value - a.value; });
+
+        var totalValue = children.reduce(function(sum, c) { return sum + c.value; }, 0);
+        var weightedChange = totalValue > 0
+          ? children.reduce(function(sum, c) { return sum + c.change * c.value; }, 0) / totalValue
+          : 0;
+
+        treemapData.push({
+          name: sector.name,
+          value: totalValue,
+          change: weightedChange,
+          children: children,
+        });
+      });
+
+      treemapData.sort(function(a, b) { return b.value - a.value; });
+      return treemapData;
+    }
+
+    function renderChart() {
+      if (!chart) return;
+      var data = buildTreemapData();
+
+      if (data.length === 0) return;
+
+      data.forEach(function(sector) {
+        sector.itemStyle = { color: getChangeColor(sector.change) };
+        if (sector.children) {
+          sector.children.forEach(function(stock) {
+            stock.itemStyle = { color: getChangeColor(stock.change) };
+          });
+        }
+      });
+
+      var option = {
+        backgroundColor: '#141414',
+        tooltip: {
+          formatter: function(info) {
+            var d = info.data;
+            if (d.children) {
+              var up = d.children.filter(function(c) { return c.change > 0; }).length;
+              var down = d.children.filter(function(c) { return c.change < 0; }).length;
+              return '<div style="font-weight:bold;margin-bottom:4px">' + d.name + '</div>' +
+                '<div>板块涨跌: <span style="color:' + getChangeColor(d.change) + ';font-weight:bold">' + (d.change>=0?'+':'') + d.change.toFixed(2) + '%</span></div>' +
+                '<div>成分股: ' + d.children.length + ' 只</div>' +
+                '<div>上涨: <span style="color:#e25555">' + up + '</span> | 下跌: <span style="color:#1a8c1a">' + down + '</span></div>';
+            } else {
+              var ch = d.change || 0;
+              return '<div style="font-weight:bold">' + d.name + '</div>' +
+                '<div>代码: ' + d.code + '</div>' +
+                '<div>现价: ' + (d.price ? d.price.toFixed(2) : '--') + '</div>' +
+                '<div>涨跌幅: <span style="color:' + getChangeColor(ch) + ';font-weight:bold">' + (ch>=0?'+':'') + ch.toFixed(2) + '%</span></div>';
+            }
+          },
+          backgroundColor: 'rgba(20,20,20,0.95)',
+          borderColor: '#555',
+          borderWidth: 1,
+          textStyle: { color: '#ddd', fontSize: 12 },
+        },
+        series: [{
+          type: 'treemap',
+          data: data,
+          leafDepth: 2,
+          roam: false,
+          nodeClick: 'zoomIn',
+          top: 5, bottom: 5, left: 5, right: 5,
+          upperLabel: {
+            show: true,
+            height: 22,
+            color: '#fff',
+            fontSize: 12,
+            fontWeight: 'bold',
+            formatter: function(info) {
+              var ch = info.data.change || 0;
+              return info.name + '  ' + (ch>=0?'+':'') + ch.toFixed(2) + '%';
+            },
+          },
+          label: {
+            show: true,
+            color: '#fff',
+            fontSize: 11,
+            formatter: function(info) {
+              var ch = info.data.change || 0;
+              if (!info.data.children) {
+                return '{name|' + info.name + '}\n{pct|' + (ch>=0?'+':'') + ch.toFixed(2) + '%}';
+              }
+              return info.name;
+            },
+            rich: {
+              name: { fontSize: 11, color: '#fff', lineHeight: 16, fontWeight: 'bold' },
+              pct:  { fontSize: 10, color: '#eee', lineHeight: 14 },
+            },
+          },
+          itemStyle: {
+            borderColor: '#141414',
+            borderWidth: 0,
+            gapWidth: 0,
+          },
+          levels: [
+            {
+              itemStyle: {
+                borderColor: '#0a0a0a',
+                borderWidth: 3,
+                gapWidth: 3,
+              },
+            },
+            {
+              itemStyle: {
+                borderColor: '#141414',
+                borderWidth: 1,
+                gapWidth: 1,
+              },
+            }
+          ],
+        }],
+      };
+
+      chart.setOption(option, { notMerge: true });
+    }
+
+    // ============ Computed ============
+    // displaySectors: 与treemap使用相同的涨跌幅计算逻辑（成分股市值加权平均 + 市场过滤）
+    // 确保左侧栏统计与右侧树图数据完全一致
+    var displaySectors = computed(function() {
+      var market = currentMarket.value;
+      return allSectors.value.map(function(sector) {
+        var stocks = (sectorStocks.value[sector.code] || []).filter(function(s) {
+          return filterStockByMarket(s.code, market);
+        });
+        var change;
+        if (stocks.length > 0) {
+          var totalCap = 0;
+          var weightedSum = 0;
+          stocks.forEach(function(s) {
+            var cap = Math.max(s.marketCap / 1e8, 0.1);
+            totalCap += cap;
+            weightedSum += s.change * cap;
+          });
+          change = totalCap > 0 ? weightedSum / totalCap : 0;
+        } else {
+          change = sector.change;
+        }
+        return { code: sector.code, name: sector.name, change: change };
+      });
+    });
+
+    var upCount = computed(function() { return displaySectors.value.filter(function(s) { return s.change > 0; }).length; });
+    var downCount = computed(function() { return displaySectors.value.filter(function(s) { return s.change < 0; }).length; });
+    var flatCount = computed(function() { return displaySectors.value.filter(function(s) { return Math.abs(s.change) < 0.001; }).length; });
+    var totalSectors = computed(function() { return displaySectors.value.length || 1; });
+    var upPercent = computed(function() { return upCount.value / totalSectors.value * 100; });
+    var downPercent = computed(function() { return downCount.value / totalSectors.value * 100; });
+    var flatPercent = computed(function() { return flatCount.value / totalSectors.value * 100; });
+
+    // 领涨/领跌板块: 基于displaySectors实时计算，与treemap数据一致
+    var topSectors = computed(function() {
+      return displaySectors.value.slice().sort(function(a, b) { return b.change - a.change; }).slice(0, 5);
+    });
+    var bottomSectors = computed(function() {
+      return displaySectors.value.slice().sort(function(a, b) { return a.change - b.change; }).slice(0, 5);
+    });
+
+    var displayDateTime = computed(function() {
+      var now = new Date();
+      function pad(n) { return String(n).padStart(2, '0'); }
+      return now.getFullYear() + '-' + pad(now.getMonth()+1) + '-' + pad(now.getDate()) + ' ' +
+             pad(now.getHours()) + ':' + pad(now.getMinutes()) + ':' + pad(now.getSeconds());
+    });
+
+    // ============ Actions ============
+    function selectMarket(key) {
+      currentMarket.value = key;
+      if (hasData.value) renderChart();
+    }
+
+    // ============ Watch ============
+    watch(selectedDate, function(val, oldVal) {
+      if (val !== oldVal) {
+        loadAllData();
+      }
+    });
+
+    // ============ Lifecycle ============
+    onMounted(function() {
+      chart = echarts.init(chartRef.value, 'dark');
+      window.addEventListener('resize', function() { if (chart) chart.resize(); });
+      loadAllData();
+
+      refreshTimer = setInterval(function() {
+        countdown.value--;
+        if (countdown.value <= 0) {
+          countdown.value = 15;
+          loadAllData();
+        }
+      }, 1000);
+    });
+
+    onUnmounted(function() {
+      if (refreshTimer) clearInterval(refreshTimer);
+      if (chart) chart.dispose();
+    });
+
+    return {
+      chartRef: chartRef, loading: loading, hasData: hasData, error: error,
+      countdown: countdown, selectedDate: selectedDate, today: today,
+      indices: indices, allSectors: allSectors, topSectors: topSectors, bottomSectors: bottomSectors,
+      marketFilters: marketFilters, currentMarket: currentMarket,
+      upCount: upCount, downCount: downCount, flatCount: flatCount,
+      upPercent: upPercent, downPercent: downPercent, flatPercent: flatPercent,
+      displayDateTime: displayDateTime, legendColors: legendColors,
+      getChangeColor: getChangeColor, selectMarket: selectMarket,
+      loadProgress: loadProgress,
+      dataSource: dataSource,
+    };
+  }
+}).mount('#app');
+</script>
+</body>
+</html>
