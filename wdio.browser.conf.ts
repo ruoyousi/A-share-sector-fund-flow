@@ -1,4 +1,5 @@
 import type { Options } from '@wdio/types';
+import { resolve } from 'node:path';
 
 /**
  * A股板块资金流 —— e2e Browser Mode（L1 渲染层）配置
@@ -42,7 +43,7 @@ export const config: Options.Testrunner = {
           '--no-sandbox',
           '--disable-gpu',
           '--disable-dev-shm-usage',
-          '--user-data-dir=C:\\repo\\e2e-chrome-profile',
+          `--user-data-dir=${resolve(process.cwd(), 'e2e-chrome-profile')}`,
         ],
       },
     },
