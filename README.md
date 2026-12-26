@@ -2,6 +2,8 @@
 
 A股板块资金流向实时监控桌面应用，基于 Tauri 2 + Vue 3 + TypeScript 构建。
 
+在线版（网页）：<https://a-share-sector-fund-flow.cd-ii.com>
+
 ## 功能特性
 
 - **实时数据**：5 秒自动刷新，展示板块主力资金流入/流出趋势
@@ -118,6 +120,71 @@ e2e/
 ```
 
 前端组件通过 `data-testid` 暴露测试锚点（`App.vue` / `AppHeader.vue` / `SectorList.vue` / `FundFlowChart.vue`），不涉及业务逻辑改动。
+
+## 在线部署（Cloudflare Workers）
+
+线上地址：<https://a-share-sector-fund-flow.cd-ii.com>（备用 <https://a-share-sector-fund-flow.yxming99.workers.dev>）
+
+网页版直接发布 `pnpm build` 产出的 `dist/`，以 Cloudflare Workers「静态资源」托管，自定义域由 Workers 自动创建 DNS 记录并签发证书。**不要用 Cloudflare Pages 的自定义域**：Pages 需要 Zone.DNS 编辑权限（普通 wrangler OAuth 令牌没有），且同一域名若已挂在 Pages 项目上，Worker 侧不会再生成 DNS。
+
+### 部署配置
+
+项目根目录 `wrangler.toml`：
+
+```toml
+name = "a-share-sector-fund-flow"
+compatibility_date = "2025-12-01"
+workers_dev = true
+
+routes = [
+  { pattern = "a-share-sector-fund-flow.cd-ii.com", custom_domain = true }
+]
+
+[assets]
+directory = "./dist"
+```
+
+两个注意点：
+
+- `routes` 必须写在 `[assets]` 之前，否则会被 TOML 归入 assets 字段并报 `Unexpected fields`；
+- 纯静态资源 Worker 不要再写 `main` 入口，只声明 `[assets]`。
+
+### 部署步骤
+
+```bash
+# 1. 构建前端产物（不需要 Tauri 打包，网页版只用 dist）
+pnpm install
+pnpm build          # 产物输出到 dist/
+
+# 2. 认证（二选一）
+npx wrangler login  # 浏览器 OAuth 授权
+```
+
+```powershell
+# 或者用环境变量（PowerShell）
+$env:CLOUDFLARE_API_TOKEN  = "<Cloudflare API token>"
+$env:CLOUDFLARE_ACCOUNT_ID = "<account id>"
+```
+
+```bash
+# 3. 部署（在项目根目录执行，每次发布只需这一步）
+npx wrangler deploy
+```
+
+部署成功会输出两个地址：`https://a-share-sector-fund-flow.yxming99.workers.dev` 与 `a-share-sector-fund-flow.cd-ii.com (custom domain)`。
+
+### 部署后核对
+
+```powershell
+Resolve-DnsName a-share-sector-fund-flow.cd-ii.com -Server 1.1.1.1  # 返回 Cloudflare 代理 A 记录
+curl.exe -I https://a-share-sector-fund-flow.cd-ii.com/              # 200 text/html
+curl.exe -I https://a-share-sector-fund-flow.cd-ii.com/assets/index-<hash>.js  # 200 text/javascript
+```
+
+- `/index.html` 会 307 跳转到 `/`，属 Workers 静态资源的正常行为；
+- 自定义域刚生效时首次访问可能返回 500，重试即 200（证书 / DNS 传播的瞬时状态）；
+- 构建产物文件名带内容 hash（如 `assets/index-BZAs3DLm.js`），每次 `pnpm build` 后文件名会变化，属正常；
+- 网页版与桌面端共用同一套 `src/utils/api.ts`，直接 `fetch` 东方财富接口；线上实测请求成功、图表与板块数值正常渲染，无 CORS 报错。
 
 ## 数据源
 

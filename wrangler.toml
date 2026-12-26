@@ -1,0 +1,14 @@
+# A股板块资金流 —— 静态站点（Vite 构建产物）Cloudflare Workers 部署配置
+# 部署：在项目根目录执行
+#   $env:CLOUDFLARE_API_TOKEN = "<token>"; $env:CLOUDFLARE_ACCOUNT_ID = "<account_id>"
+#   npx wrangler deploy
+name = "a-share-sector-fund-flow"
+compatibility_date = "2025-12-01"
+workers_dev = true
+
+routes = [
+  { pattern = "a-share-sector-fund-flow.cd-ii.com", custom_domain = true }
+]
+
+[assets]
+directory = "./dist"
